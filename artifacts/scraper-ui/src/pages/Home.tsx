@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Download, Loader2, FileText, AlertCircle, FileJson, Braces } from "lucide-react";
+import { Download, Loader2, FileText, AlertCircle, Braces } from "lucide-react";
 
 const PLACEHOLDER = `https://example.com/
 https://another-site.com/about
@@ -175,25 +175,6 @@ export default function Home() {
                   <>
                     <Download className="h-4 w-4" />
                     Download markdown
-                  </>
-                )}
-              </Button>
-
-              <Button
-                onClick={() => handleDownload("json")}
-                disabled={loading !== null || urls.length === 0}
-                size="lg"
-                variant="secondary"
-              >
-                {loading === "json" ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Building JSON...
-                  </>
-                ) : (
-                  <>
-                    <FileJson className="h-4 w-4" />
-                    Download JSON
                   </>
                 )}
               </Button>

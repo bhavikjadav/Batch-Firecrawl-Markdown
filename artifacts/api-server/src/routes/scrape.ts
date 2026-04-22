@@ -209,6 +209,54 @@ function extractJsonLdFromHtml(html: string): unknown[] {
   return jsonld;
 }
 
+function normalizeToEntities(jsonldArray: unknown[]): Record<string, unknown>[] {
+  const entities: Record<string, unknown>[] = [];
+
+  for (const item of jsonldArray) {
+    if (item && typeof item === "object") {
+      const obj = item as Record<string, unknown>;
+      const graph = obj["@graph"];
+      if (Array.isArray(graph)) {
+        for (const graphItem of graph) {
+          if (graphItem && typeof graphItem === "object") {
+            entities.push(graphItem as Record<string, unknown>);
+          }
+        }
+      } else {
+        entities.push(obj);
+      }
+    }
+  }
+
+  return entities;
+}
+
+function flattenValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(flattenValue);
+  }
+  if (value && typeof value === "object") {
+    const result: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      result[k] = flattenValue(v);
+    }
+    return result;
+  }
+  return value;
+}
+
+function formatEntitiesForSeoStyle(
+  entities: Record<string, unknown>[],
+): Record<string, unknown>[] {
+  return entities.map((entity) => {
+    const formatted: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(entity)) {
+      formatted[key] = flattenValue(value);
+    }
+    return formatted;
+  });
+}
+
 router.post("/scrape-schema", async (req, res) => {
   const apiKey = process.env["FIRECRAWL_API_KEY"];
   if (!apiKey) {
@@ -236,9 +284,10 @@ router.post("/scrape-schema", async (req, res) => {
 
   try {
     const result = await firecrawl.batchScrape(urls, {
-      formats: ["rawHtml"],
+      formats: ["html", "rawHtml"],
       onlyMainContent: false,
-      maxConcurrency: 5,
+      maxConcurrency: 3,
+      timeout: 120000,
     });
 
     if (!result || result.status !== "completed") {
@@ -250,6 +299,7 @@ router.post("/scrape-schema", async (req, res) => {
     const pages = (result.data || []) as Array<{
       metadata?: { sourceURL?: string };
       rawHtml?: string;
+      html?: string;
     }>;
     const zip = new JSZip();
     let saved = 0;
@@ -257,16 +307,18 @@ router.post("/scrape-schema", async (req, res) => {
     for (let i = 0; i < pages.length; i++) {
       const page = pages[i] || {};
       const sourceUrl = page?.metadata?.sourceURL || urls[i] || `url-${i + 1}`;
-      const rawHtml = page?.rawHtml || "";
+      const html = page?.rawHtml || page?.html || "";
 
-      if (!rawHtml.trim()) continue;
+      if (!html.trim()) continue;
 
-      const jsonld = extractJsonLdFromHtml(rawHtml);
+      const jsonld = extractJsonLdFromHtml(html);
+      const entities = normalizeToEntities(jsonld);
+      const detailedSchema = formatEntitiesForSeoStyle(entities);
+
       const output = {
         url: sourceUrl,
-        microdata: null,
-        jsonld,
-        graph: null,
+        total_entities: detailedSchema.length,
+        schema_entities: detailedSchema,
       };
 
       const cleaned = sourceUrl
@@ -274,7 +326,7 @@ router.post("/scrape-schema", async (req, res) => {
         .replace(/[^\w.-]+/g, "_")
         .replace(/_+/g, "_")
         .slice(0, 120);
-      const filename = `${String(i + 1).padStart(3, "0")}_${cleaned}__SCHEMA.json`;
+      const filename = `${String(i + 1).padStart(3, "0")}_${cleaned}__SCHEMA_DETAILED.json`;
       zip.file(filename, JSON.stringify(output, null, 2));
       saved++;
     }

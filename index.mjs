@@ -14,7 +14,7 @@ function safeFileName(url, index) {
     .replace(/_+/g, "_")
     .slice(0, 120);
 
-  return `${String(index + 1).padStart(3, "0")}_${cleaned}__SCHEMA.json`;
+  return `${String(index + 1).padStart(3, "0")}_${cleaned}__SCHEMA_DETAILED.json`;
 }
 
 function extractJsonLdFromHtml(html) {
@@ -34,7 +34,6 @@ function extractJsonLdFromHtml(html) {
         jsonld.push(parsed);
       }
     } catch (err) {
-      // Keep broken blocks visible so you can inspect them
       jsonld.push({
         _parseError: true,
         raw
@@ -43,6 +42,52 @@ function extractJsonLdFromHtml(html) {
   });
 
   return jsonld;
+}
+
+function normalizeToEntities(jsonldArray) {
+  const entities = [];
+
+  for (const item of jsonldArray) {
+    if (item && typeof item === "object") {
+      if (Array.isArray(item["@graph"])) {
+        for (const graphItem of item["@graph"]) {
+          entities.push(graphItem);
+        }
+      } else {
+        entities.push(item);
+      }
+    }
+  }
+
+  return entities;
+}
+
+function flattenValue(value) {
+  if (Array.isArray(value)) {
+    return value.map(flattenValue);
+  }
+
+  if (value && typeof value === "object") {
+    const result = {};
+    for (const [k, v] of Object.entries(value)) {
+      result[k] = flattenValue(v);
+    }
+    return result;
+  }
+
+  return value;
+}
+
+function formatEntitiesForSeoStyle(entities) {
+  return entities.map((entity) => {
+    const formatted = {};
+
+    for (const [key, value] of Object.entries(entity)) {
+      formatted[key] = flattenValue(value);
+    }
+
+    return formatted;
+  });
 }
 
 async function main() {
@@ -63,13 +108,14 @@ async function main() {
   await fs.mkdir("schema_output", { recursive: true });
 
   const result = await firecrawl.batchScrape(urls, {
-    formats: ["rawHtml"],
+    formats: ["html", "rawHtml"],
     onlyMainContent: false,
-    maxConcurrency: 5
+    maxConcurrency: 3,
+    timeout: 120000
   });
 
   if (!result || result.status !== "completed") {
-    console.error("Batch scrape failed or did not complete:", result);
+    console.error("Batch scrape failed:", JSON.stringify(result, null, 2));
     process.exit(1);
   }
 
@@ -78,19 +124,21 @@ async function main() {
   for (let i = 0; i < pages.length; i++) {
     const page = pages[i];
     const sourceUrl = page?.metadata?.sourceURL || urls[i];
-    const rawHtml = page?.rawHtml || "";
+    const html = page?.rawHtml || page?.html || "";
 
-    if (!rawHtml.trim()) {
-      console.warn(`No rawHtml returned for: ${sourceUrl}`);
+    if (!html.trim()) {
+      console.warn(`No HTML returned for: ${sourceUrl}`);
       continue;
     }
 
-    const jsonld = extractJsonLdFromHtml(rawHtml);
+    const jsonld = extractJsonLdFromHtml(html);
+    const entities = normalizeToEntities(jsonld);
+    const detailedSchema = formatEntitiesForSeoStyle(entities);
 
     const output = {
-      microdata: null,
-      jsonld,
-      graph: null
+      url: sourceUrl,
+      total_entities: detailedSchema.length,
+      schema_entities: detailedSchema
     };
 
     const outputPath = path.join("schema_output", safeFileName(sourceUrl, i));
@@ -99,7 +147,7 @@ async function main() {
     console.log(`Saved: ${outputPath}`);
   }
 
-  console.log("Done. Schema files saved in /schema_output");
+  console.log("Done.");
 }
 
 main().catch(err => {

@@ -1,7 +1,11 @@
 import fs from "fs/promises";
 import path from "path";
-import axios from "axios";
 import * as cheerio from "cheerio";
+import Firecrawl from "@mendable/firecrawl-js";
+
+const firecrawl = new Firecrawl({
+  apiKey: process.env.FIRECRAWL_API_KEY,
+});
 
 function safeFileName(url, index) {
   const cleaned = url
@@ -13,20 +17,9 @@ function safeFileName(url, index) {
   return `${String(index + 1).padStart(3, "0")}_${cleaned}__SCHEMA.json`;
 }
 
-async function extractSchemaFromUrl(url) {
-  const response = await axios.get(url, {
-    headers: {
-      "User-Agent": "Mozilla/5.0 (compatible; SchemaExtractor/1.0)"
-    },
-    timeout: 30000
-  });
-
-  const html = response.data;
+function extractJsonLdFromHtml(html) {
   const $ = cheerio.load(html);
-
   const jsonld = [];
-  const microdata = [];
-  const graph = [];
 
   $('script[type="application/ld+json"]').each((_, el) => {
     const raw = $(el).html()?.trim();
@@ -41,6 +34,7 @@ async function extractSchemaFromUrl(url) {
         jsonld.push(parsed);
       }
     } catch (err) {
+      // Keep broken blocks visible so you can inspect them
       jsonld.push({
         _parseError: true,
         raw
@@ -48,15 +42,14 @@ async function extractSchemaFromUrl(url) {
     }
   });
 
-  return {
-    url,
-    microdata,
-    jsonld,
-    graph
-  };
+  return jsonld;
 }
 
 async function main() {
+  if (!process.env.FIRECRAWL_API_KEY) {
+    throw new Error("Missing FIRECRAWL_API_KEY in Replit Secrets");
+  }
+
   const raw = await fs.readFile("urls.txt", "utf8");
   const urls = raw
     .split("\n")
@@ -69,42 +62,44 @@ async function main() {
 
   await fs.mkdir("schema_output", { recursive: true });
 
-  for (let i = 0; i < urls.length; i++) {
-    const url = urls[i];
+  const result = await firecrawl.batchScrape(urls, {
+    formats: ["rawHtml"],
+    onlyMainContent: false,
+    maxConcurrency: 5
+  });
 
-    try {
-      console.log(`Processing: ${url}`);
-      const schema = await extractSchemaFromUrl(url);
-
-      const outputPath = path.join("schema_output", safeFileName(url, i));
-      await fs.writeFile(outputPath, JSON.stringify(schema, null, 2), "utf8");
-
-      console.log(`Saved: ${outputPath}`);
-    } catch (error) {
-      console.error(`Failed: ${url}`);
-      console.error(error.message);
-
-      const errorPath = path.join(
-        "schema_output",
-        `${String(i + 1).padStart(3, "0")}_ERROR.json`
-      );
-
-      await fs.writeFile(
-        errorPath,
-        JSON.stringify(
-          {
-            url,
-            error: error.message
-          },
-          null,
-          2
-        ),
-        "utf8"
-      );
-    }
+  if (!result || result.status !== "completed") {
+    console.error("Batch scrape failed or did not complete:", result);
+    process.exit(1);
   }
 
-  console.log("Done.");
+  const pages = result.data || [];
+
+  for (let i = 0; i < pages.length; i++) {
+    const page = pages[i];
+    const sourceUrl = page?.metadata?.sourceURL || urls[i];
+    const rawHtml = page?.rawHtml || "";
+
+    if (!rawHtml.trim()) {
+      console.warn(`No rawHtml returned for: ${sourceUrl}`);
+      continue;
+    }
+
+    const jsonld = extractJsonLdFromHtml(rawHtml);
+
+    const output = {
+      microdata: null,
+      jsonld,
+      graph: null
+    };
+
+    const outputPath = path.join("schema_output", safeFileName(sourceUrl, i));
+    await fs.writeFile(outputPath, JSON.stringify(output, null, 2), "utf8");
+
+    console.log(`Saved: ${outputPath}`);
+  }
+
+  console.log("Done. Schema files saved in /schema_output");
 }
 
 main().catch(err => {

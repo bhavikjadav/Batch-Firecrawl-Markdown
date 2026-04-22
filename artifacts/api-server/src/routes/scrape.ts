@@ -52,9 +52,11 @@ router.post("/scrape", async (req, res) => {
 
   try {
     const result = await firecrawl.batchScrape(urls, {
-      formats: ["markdown"],
-      onlyMainContent: true,
       maxConcurrency: 5,
+      options: {
+        formats: ["markdown"],
+        onlyMainContent: true,
+      },
     });
 
     if (!result || result.status !== "completed") {
@@ -126,9 +128,11 @@ router.post("/scrape-json", async (req, res) => {
 
   try {
     const result = await firecrawl.batchScrape(urls, {
-      formats: ["markdown", "links", "html"],
-      onlyMainContent: true,
       maxConcurrency: 5,
+      options: {
+        formats: ["markdown", "links", "html"],
+        onlyMainContent: true,
+      },
     });
 
     if (!result || result.status !== "completed") {
@@ -284,10 +288,13 @@ router.post("/scrape-schema", async (req, res) => {
 
   try {
     const result = await firecrawl.batchScrape(urls, {
-      formats: ["html", "rawHtml"],
-      onlyMainContent: false,
       maxConcurrency: 3,
-      timeout: 120000,
+      options: {
+        formats: ["html", "rawHtml"],
+        onlyMainContent: false,
+        timeout: 120000,
+        maxAge: 0,
+      },
     });
 
     if (!result || result.status !== "completed") {
@@ -296,20 +303,20 @@ router.post("/scrape-schema", async (req, res) => {
       return;
     }
 
-    const pages = (result.data || []) as Array<{
-      metadata?: { sourceURL?: string };
-      rawHtml?: string;
-      html?: string;
-    }>;
+    const pages = (result.data || []) as Array<Record<string, unknown>>;
     const zip = new JSZip();
     let saved = 0;
 
     for (let i = 0; i < pages.length; i++) {
-      const page = pages[i] || {};
-      const sourceUrl = page?.metadata?.sourceURL || urls[i] || `url-${i + 1}`;
-      const html = page?.rawHtml || page?.html || "";
+      const page = (pages[i] || {}) as Record<string, unknown>;
+      const metadata = (page["metadata"] as { sourceURL?: string } | undefined) || {};
+      const sourceUrl = metadata.sourceURL || urls[i] || `url-${i + 1}`;
+      const html =
+        (typeof page["rawHtml"] === "string" && (page["rawHtml"] as string)) ||
+        (typeof page["html"] === "string" && (page["html"] as string)) ||
+        "";
 
-      if (!html.trim()) continue;
+      if (!html || !html.trim()) continue;
 
       const jsonld = extractJsonLdFromHtml(html);
       const entities = normalizeToEntities(jsonld);

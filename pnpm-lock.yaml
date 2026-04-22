@@ -160,6 +160,9 @@ importers:
       '@mendable/firecrawl-js':
         specifier: ^4.18.4
         version: 4.18.4
+      cheerio:
+        specifier: ^1.2.0
+        version: 1.2.0
     devDependencies:
       prettier:
         specifier: ^3.8.1

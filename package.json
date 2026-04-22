@@ -14,6 +14,7 @@
     "typescript": "~5.9.2"
   },
   "dependencies": {
-    "@mendable/firecrawl-js": "^4.18.4"
+    "@mendable/firecrawl-js": "^4.18.4",
+    "cheerio": "^1.2.0"
   }
 }

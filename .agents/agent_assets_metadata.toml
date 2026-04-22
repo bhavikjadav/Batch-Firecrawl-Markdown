@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "JfS7Gk50UbETmgDQ7QyyP"
+uri = "file://exports/markdown-scraper-project.zip"
+type = "unspecified"
+title = "Markdown Scraper – Full Project"

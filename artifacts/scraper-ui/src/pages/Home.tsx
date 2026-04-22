@@ -3,15 +3,17 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Download, Loader2, FileText, AlertCircle } from "lucide-react";
+import { Download, Loader2, FileText, AlertCircle, FileJson } from "lucide-react";
 
 const PLACEHOLDER = `https://example.com/
 https://another-site.com/about
 https://third-site.com/`;
 
+type Mode = "markdown" | "json";
+
 export default function Home() {
   const [text, setText] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState<Mode | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<{ count: number; filename: string } | null>(null);
 
@@ -20,7 +22,7 @@ export default function Home() {
     .map((l) => l.trim())
     .filter(Boolean);
 
-  async function handleDownload() {
+  async function handleDownload(mode: Mode) {
     setError(null);
     setSuccess(null);
 
@@ -29,10 +31,11 @@ export default function Home() {
       return;
     }
 
-    setLoading(true);
+    setLoading(mode);
     try {
       const apiBase = import.meta.env.BASE_URL.replace(/\/$/, "");
-      const res = await fetch(`${apiBase}/api/scrape`, {
+      const endpoint = mode === "markdown" ? "/api/scrape" : "/api/scrape-json";
+      const res = await fetch(`${apiBase}${endpoint}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ urls }),
@@ -68,7 +71,7 @@ export default function Home() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
-      setLoading(false);
+      setLoading(null);
     }
   }
 
@@ -122,13 +125,13 @@ export default function Home() {
               </Alert>
             )}
 
-            <div className="flex justify-end">
+            <div className="flex flex-wrap justify-end gap-2">
               <Button
-                onClick={handleDownload}
-                disabled={loading || urls.length === 0}
+                onClick={() => handleDownload("markdown")}
+                disabled={loading !== null || urls.length === 0}
                 size="lg"
               >
-                {loading ? (
+                {loading === "markdown" ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
                     Scraping {urls.length} page{urls.length === 1 ? "" : "s"}...
@@ -137,6 +140,24 @@ export default function Home() {
                   <>
                     <Download className="h-4 w-4" />
                     Download markdown
+                  </>
+                )}
+              </Button>
+              <Button
+                onClick={() => handleDownload("json")}
+                disabled={loading !== null || urls.length === 0}
+                size="lg"
+                variant="secondary"
+              >
+                {loading === "json" ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Building JSON...
+                  </>
+                ) : (
+                  <>
+                    <FileJson className="h-4 w-4" />
+                    Download JSON
                   </>
                 )}
               </Button>
